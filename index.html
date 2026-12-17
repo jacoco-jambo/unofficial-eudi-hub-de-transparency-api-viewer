@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EUDI Wallet Relying Party Register</title>
+<style>
+:root{--bg:#fff;--fg:#1d2433;--muted:#5d677a;--line:#dfe3ea;--card:#f6f8fb;--ok:#146c2e;--bad:#b3261e;--warn:#8a5a00;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#14171c;--fg:#e8ebf0;--muted:#9aa4b5;--line:#2c333f;--card:#1b2028;--ok:#7bd88f;--bad:#f2b8b5;--warn:#f0c36d}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
+main{max-width:1200px;margin:0 auto;padding:24px 16px}h1{font-size:1.4rem;margin:0 0 4px}
+.muted{color:var(--muted);font-size:.9em}.bar{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+input,select{padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit}
+input{flex:1 1 260px}.wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;min-width:900px}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:var(--card);font-size:.85em;color:var(--muted);position:sticky;top:0}
+tr.main{cursor:pointer}tr.main:hover{background:var(--card)}.claims{font-family:ui-monospace,monospace;font-size:.85em;word-break:break-word}
+.badge{padding:2px 8px;border-radius:99px;border:1px solid currentColor;font-size:.8em}.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+tr.detail td{background:var(--card)}dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0}dt{color:var(--muted)}dd{margin:0;word-break:break-word}
+a{color:inherit}footer{margin-top:16px}
+</style>
+</head>
+<body>
+<main>
+  <h1>EUDI Wallet Relying Party Register</h1>
+  <div class="muted" id="meta">Loading…</div>
+  <div class="bar">
+    <input id="q" type="search" placeholder="Search organizations, purposes, claims…">
+    <select id="f-org"><option value="">Any organization status</option></select>
+    <select id="f-cert"><option value="">Any registration certificate status</option></select>
+  </div>
+  <div class="muted" id="count"></div>
+  <div class="wrap"><table>
+    <thead><tr><th>Organization</th><th>Status</th><th>Purpose</th><th>Data requested</th><th>Registration cert.</th><th>Access cert.</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table></div>
+  <footer class="muted">
+    Click a row for all details. Downloads:
+    <a href="data/register_combined.csv">combined CSV</a> ·
+    <a href="data/certificates.csv">certificates CSV</a> ·
+    <a href="data/register_raw.json">raw JSON</a>.
+    Source: EUDI Hub Transparency API. Purposes are declared by the organizations and not verified by the registrar.
+  </footer>
+</main>
+<script>
+(() => {
+const $ = s => document.querySelector(s);
+const tbody = $("#rows"), q = $("#q"), fo = $("#f-org"), fc = $("#f-cert"), count = $("#count");
+let all = [];
+
+const el = (tag, props = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k === "class" ? (n.className = v) : n.setAttribute(k, v);
+  n.append(...kids);
+  return n;
+};
+const first = (r, ...keys) => { for (const k of keys) if (r[k]) return String(r[k]); return ""; };
+const fmt = (s, time) => { const d = new Date(s); return isNaN(d) ? (s || "") : (time ? d.toLocaleString() : d.toLocaleDateString()); };
+const badge = s => {
+  if (!s) return el("span", { class: "muted" }, "–");
+  const cls = ["valid", "active"].includes(s) ? "ok" : ["revoked", "expired", "suspended", "inactive"].includes(s) ? "bad" : "warn";
+  return el("span", { class: "badge " + cls }, s);
+};
+const linkify = v => /^https:\/\/\S+$/.test(v) ? el("a", { href: v, target: "_blank", rel: "noopener noreferrer" }, v) : document.createTextNode(v);
+
+function details(r) {
+  const dl = el("dl");
+  for (const [k, v] of Object.entries(r)) {
+    if (k.startsWith("_") || v === "" || v == null) continue;
+    dl.append(el("dt", {}, k), el("dd", {}, linkify(String(v))));
+  }
+  return dl;
+}
+
+function render() {
+  const term = q.value.trim().toLowerCase();
+  const rows = all.filter(r => (!fo.value || r.org_status === fo.value) &&
+    (!fc.value || r.use_regCert_status === fc.value) && (!term || r._s.includes(term)));
+  tbody.replaceChildren();
+  for (const r of rows) {
+    const detail = el("tr", { class: "detail", hidden: "" }, el("td", { colspan: "6" }, details(r)));
+    const tr = el("tr", { class: "main", tabindex: "0" },
+      el("td", {}, el("strong", {}, r.org_displayName || ""),
+        el("div", { class: "muted" }, [r.org_country, r.org_entitlements].filter(Boolean).join(" · "))),
+      el("td", {}, badge(r.org_status)),
+      el("td", {}, first(r, "use_purpose_en", "use_purpose_de") || el("span", { class: "muted" }, "No intended use")),
+      el("td", { class: "claims" }, r.use_claims || ""),
+      el("td", {}, badge(r.use_regCert_status),
+        r.use_regCert_validUntil ? el("div", { class: "muted" }, "until " + fmt(r.use_regCert_validUntil)) : ""),
+      el("td", {}, badge(r.org_accessCert_status)));
+    const toggle = () => { detail.hidden = !detail.hidden; };
+    tr.addEventListener("click", toggle);
+    tr.addEventListener("keydown", e => { if (e.key === "Enter") toggle(); });
+    tbody.append(tr, detail);
+  }
+  count.textContent = `${rows.length} of ${all.length} rows shown`;
+}
+
+const fill = (sel, key) => [...new Set(all.map(r => r[key]).filter(Boolean))].sort()
+  .forEach(v => sel.append(el("option", { value: v }, v)));
+
+fetch("data/register_combined.json", { cache: "no-cache" })
+  .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+  .then(d => {
+    all = d.rows.map(r => ({ ...r, _s: Object.values(r).join(" ").toLowerCase() }));
+    const orgs = new Set(all.map(r => r.org_id)).size;
+    $("#meta").textContent = `${orgs} organizations · register snapshot ${fmt(d.syncedAt, true)} · page data refreshed ${fmt(d.fetchedAt, true)}`;
+    fill(fo, "org_status"); fill(fc, "use_regCert_status");
+    [q, fo, fc].forEach(n => n.addEventListener("input", render));
+    render();
+  })
+  .catch(e => { $("#meta").textContent = "Could not load data (" + e.message + "). If you opened this file directly, serve the folder over http instead."; });
+})();
+</script>
+</body>
+</html>
